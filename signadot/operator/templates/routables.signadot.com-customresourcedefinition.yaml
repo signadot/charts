@@ -1,0 +1,436 @@
+# This file is generated. Do not edit.
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    {{- range $key, $val := .Values.commonAnnotations }}
+    {{ $key | quote }}: {{ $val | quote }}
+    {{- end }}
+    controller-gen.kubebuilder.io/version: v0.19.0
+  labels:
+    {{- range $key, $val := .Values.commonLabels }}
+    {{ $key | quote }}: {{ $val | quote }}
+    {{- end }}
+  name: routables.signadot.com
+spec:
+  group: signadot.com
+  names:
+    kind: Routable
+    listKind: RoutableList
+    plural: routables
+    shortNames:
+    - sdrtbl
+    singular: routable
+  scope: Cluster
+  versions:
+  - name: v1
+    schema:
+      openAPIV3Schema:
+        description: |-
+          Routable is the routing contract for a single sandbox workload, decoupled
+          from realization. It is cluster-scoped and key-agnostic: the RoutingConfig
+          applies the routing key by selecting Routables via the signadot.com/sandbox-id
+          label.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: |-
+              RoutableSpec defines the desired state of a Routable. It carries a
+              RoutingMode plus exactly one of Derived or Literal.
+            properties:
+              baselineSync:
+                description: |-
+                  BaselineSync is how this Routable tracks its baseline, resolved by the
+                  sandbox controller. Unset means Follow.
+                properties:
+                  mode:
+                    description: "Mode is the baseline sync mode. Empty means Follow."
+                    enum:
+                    - Follow
+                    - Hold
+                    type: string
+                  rebaseToken:
+                    description: |-
+                      RebaseToken is an opaque value set by the control plane, required
+                      outside Follow and ignored in Follow. The operator only checks whether
+                      it differs from the token the workload last applied, never its order:
+                      a new value makes the workload rebuild from the live baseline and hold
+                      again. The control plane must not reuse the token currently applied for
+                      a new rebase (for example, a new lock).
+                    maxLength: 64
+                    type: string
+                type: object
+                x-kubernetes-validations:
+                - message: "rebaseToken is required outside Follow"
+                  rule: |-
+                    !has(self.mode) || self.mode == 'Follow' || (has(self.rebaseToken)
+                                        && size(self.rebaseToken) > 0)
+              derived:
+                description: |-
+                  Derived resolves the baseline (and destination) from a realizer sibling
+                  (ForkedWorkload or SignadotExternalWorkload). Exactly one of Derived or
+                  Literal must be set.
+                properties:
+                  kind:
+                    description: |-
+                      Kind is the realizer kind, and the discriminator between the fork and
+                      external cases.
+                    enum:
+                    - ForkedWorkload
+                    - SignadotExternalWorkload
+                    type: string
+                  name:
+                    description: "Name of the referenced realizer."
+                    type: string
+                  namespace:
+                    description: "Namespace of the referenced realizer."
+                    type: string
+                required:
+                - kind
+                - name
+                - namespace
+                type: object
+              literal:
+                description: |-
+                  Literal states the baseline (and optional external destination) inline,
+                  with no realizer. Exactly one of Derived or Literal must be set.
+                properties:
+                  baseline:
+                    description: |-
+                      Baseline identifies the routing target: exactly
+                                            one of Typed or Opaque.
+                    properties:
+                      opaque:
+                        description: |-
+                          Opaque identifies a baseline by descriptor with no in-cluster object; the
+                          workloadID is synthesized from this descriptor. [future]
+                        properties:
+                          kind:
+                            type: string
+                          name:
+                            type: string
+                          namespace:
+                            type: string
+                        required:
+                        - name
+                        type: object
+                      typed:
+                        description: "Typed identifies an in-cluster Kubernetes baseline."
+                        properties:
+                          kind:
+                            type: string
+                          name:
+                            type: string
+                          namespace:
+                            type: string
+                        required:
+                        - kind
+                        - name
+                        - namespace
+                        type: object
+                    type: object
+                    x-kubernetes-validations:
+                    - message: "exactly one of typed or opaque must be set"
+                      rule: "has(self.typed) != has(self.opaque)"
+                  mappings:
+                    description: |-
+                      Mappings, when set, define an external destination per baseline port.
+                      Omit to route to the baseline itself. [future]
+                    items:
+                      description: "RoutableMapping maps a baseline port to an external address:port. [future]"
+                      properties:
+                        address:
+                          type: string
+                        baselinePort:
+                          format: int32
+                          type: integer
+                        port:
+                          format: int32
+                          type: integer
+                      required:
+                      - address
+                      - baselinePort
+                      - port
+                      type: object
+                    type: array
+                required:
+                - baseline
+                type: object
+              routingMode:
+                default: Auto
+                description: |-
+                  RoutingMode selects whether the operator realizes routing (Auto) or only
+                  advertises the routing contract in status (AdvertiseOnly).
+                enum:
+                - Auto
+                - AdvertiseOnly
+                type: string
+            type: object
+            x-kubernetes-validations:
+            - message: "exactly one of derived or literal must be set"
+              rule: "has(self.derived) != has(self.literal)"
+          status:
+            description: "RoutableStatus defines the observed state of a Routable."
+            properties:
+              baseline:
+                description: |-
+                  Baseline is the resolved routing identity: the baseline workload's UID
+                  and generation, and its kind, namespace and name, so the RoutingConfig
+                  can match middlewares and build routes without reading the realizer.
+                properties:
+                  generation:
+                    description: |-
+                      Generation is the latest generation of the underlying baseline workload
+                      as seen by the controller
+                    format: int64
+                    type: integer
+                  kind:
+                    type: string
+                  name:
+                    type: string
+                  namespace:
+                    type: string
+                  workloadID:
+                    description: "WorkloadID is the UID of the underlying baseline workload."
+                    type: string
+                required:
+                - kind
+                - name
+                - namespace
+                - workloadID
+                type: object
+              baselineSync:
+                description: |-
+                  BaselineSync records what the routing Services were last built from,
+                  for spec.baselineSync. Present in every mode once a build succeeds, so
+                  its presence does not mean the Routable is held: the BaselineHeld
+                  condition does.
+                properties:
+                  appliedBaselineHash:
+                    description: |-
+                      AppliedBaselineHash (ForkedWorkload) is the hash of what of the
+                      baseline the last successful build built the clone from: the
+                      baseline's spec without the fields every build overwrites. Recorded
+                      with AppliedCloneHash. Outside Follow, when a refresh would change the
+                      clone, the Outdated condition compares it with today's baseline to
+                      tell a baseline change (BaselineChanged) from a change in what builds
+                      the clone (BuildChanged).
+                    maxLength: 128
+                    type: string
+                  appliedCloneHash:
+                    description: |-
+                      AppliedCloneHash (ForkedWorkload) is the hash of the clone's spec as
+                      the last successful build built it, before the write. Recorded in every
+                      mode. Outside Follow, the Outdated condition compares it with the
+                      clone a refresh would build today.
+                    maxLength: 128
+                    type: string
+                  appliedGeneration:
+                    description: |-
+                      AppliedGeneration is this object's metadata.generation at its last
+                      successful build, recorded with AppliedSpecHash. A held workload uses it
+                      to tell the children that build wrote from older ones still in the
+                      cache: its own generation also moves with a mode change, which does not
+                      rebuild, so it cannot serve for that.
+                    format: int64
+                    minimum: 0
+                    type: integer
+                  appliedMappingHash:
+                    description: |-
+                      AppliedMappingHash (Routable of a local workload) is the hash of the
+                      mapped baseline ports the last successful build built the routing
+                      for. The mapping is in the SignadotExternalWorkload's spec, not the
+                      Routable's. Outside Follow, a mapping that differs from this record
+                      rebuilds the routing, as a spec change does.
+                    maxLength: 128
+                    type: string
+                  appliedRebaseToken:
+                    description: |-
+                      AppliedRebaseToken is the rebase token the workload last applied.
+                      Outside Follow, a spec token that differs makes the workload rebuild
+                      from the live baseline and hold again.
+                    maxLength: 64
+                    type: string
+                  appliedRoutingHash:
+                    description: |-
+                      AppliedRoutingHash (Routable) is the hash of the routing as the last
+                      successful build built it: per baseline Service, its ports with the
+                      baseline target port. Recorded in every mode. Outside Follow, the
+                      Outdated condition compares it with the routing a refresh would build
+                      today.
+                    maxLength: 128
+                    type: string
+                  appliedSpecHash:
+                    description: |-
+                      AppliedSpecHash is the hash of the spec, without baselineSync, that the
+                      workload was last built from. Recorded after every successful build, in
+                      every mode. Outside Follow, a spec whose hash differs makes the
+                      workload rebuild from the live baseline and hold again, so the hash of
+                      an unchanged spec must not change (for example, through a new field
+                      with a default).
+                    type: string
+                  heldSince:
+                    description: |-
+                      HeldSince is when the workload last latched a hold: when it entered a
+                      mode outside Follow holding what was running, or held again after a
+                      rebuild. Cleared in Follow. For display only: nothing compares it.
+                    format: date-time
+                    type: string
+                type: object
+              conditions:
+                description: |-
+                  Conditions is a list of conditions that matches the conventions expected
+                  by kubectl, allowing our CRDs to work with: kubectl wait --for=condition=...
+                items:
+                  description: |-
+                    StatusCondition is a condition struct that matches the conventions expected
+                    by kubectl, allowing our CRDs to work with: kubectl wait --for=condition=...
+                    
+                    StatusConditions must follow the following discipline in reconciliation:
+                    The operator MUST always populate all the condition types in a
+                    SignadotSandboxStatus struct, irrespective of whether
+                    the condition is known or not (see corev1.ConditionUnknown) so that access via
+                    a k8s client can determine whether the capability is supported in the operator.
+                  properties:
+                    lastTransitionTime:
+                      format: date-time
+                      type: string
+                    message:
+                      type: string
+                    reason:
+                      type: string
+                    status:
+                      type: string
+                    type:
+                      type: string
+                  required:
+                  - status
+                  - type
+                  type: object
+                type: array
+              derived:
+                description: |-
+                  Derived carries the observed-realizer freshness fields; present only for a
+                  derived Routable (absent for literal).
+                properties:
+                  observedGeneration:
+                    description: |-
+                      ObservedGeneration is the realizer (FW/XW) generation that the realizer
+                      status the Routable consumed reflects: the realizer's
+                      status.observedGeneration, not its metadata.generation, so a Routable
+                      that read status from before the realizer caught up to a spec change is
+                      never recorded as current.
+                    format: int64
+                    type: integer
+                  observedStateHash:
+                    description: |-
+                      ObservedStateHash is the realizer's stateHash observed. Set for a
+                      SignadotExternalWorkload (the tunnel endpoint); unset for a ForkedWorkload
+                      (its output is spec-driven, so generation covers it).
+                    type: string
+                type: object
+              devMeshSidecarPresent:
+                description: |-
+                  DevMeshSidecarPresent reports whether the DevMesh sidecar is present in
+                  the baseline workload pods.
+                type: boolean
+              observedGeneration:
+                description: |-
+                  ObservedGeneration provides the Generation of the last Routable spec seen
+                  by the controller.
+                format: int64
+                type: integer
+              services:
+                description: |-
+                  Services lists each baseline service and the routing service built for
+                  it. To is tri-state: the routing Service's name; equal to From when the
+                  Routable has no distinct destination and keyed traffic goes to the
+                  baseline Service itself (a virtual); or empty when no routing Service
+                  could be built because no baseline port resolved, in which case there is
+                  nothing to route for that Service.
+                items:
+                  properties:
+                    externalRouting:
+                      description: |-
+                        ExternalRouting indicates that the baseline service declared that its
+                        sandbox routing is owned externally (see ExternalRoutingAnnotation). Such
+                        a service still gets route-server routes, but no mesh routes are created
+                        for it and it does not require a DevMesh sidecar to be routing-ready.
+                      type: boolean
+                    from:
+                      description: "Name of the baseline service"
+                      type: string
+                    missingPorts:
+                      description: |-
+                        List of ports in the baseline service which do not
+                        have a corresponding TargetPort in the workload.
+                      items:
+                        format: int32
+                        type: integer
+                      type: array
+                    ports:
+                      description: "List of ports included in the service"
+                      items:
+                        properties:
+                          port:
+                            description: "Service port"
+                            format: int32
+                            type: integer
+                          targetPort:
+                            description: "Service target port (container port)"
+                            format: int32
+                            type: integer
+                        required:
+                        - port
+                        - targetPort
+                        type: object
+                      type: array
+                    to:
+                      description: |-
+                        Name of the service created for the forked or external workload
+                        An empty name means that no service was created because there
+                        were no ports in the baseline service which resolved to ports
+                        in the baseline workload.
+                      type: string
+                  required:
+                  - from
+                  type: object
+                type: array
+              stateHash:
+                description: |-
+                  StateHash is a content hash of what the RC consumes (baseline +
+                  services[] + devMeshSidecarPresent + virtual); it lets the RC and SDS
+                  verify they acted on the current routing output (freshness).
+                type: string
+              virtual:
+                description: |-
+                  Virtual reports whether this Routable is virtual: a destination the
+                  sandbox does not materialize (spec.literal is set; a literal with
+                  mappings is still virtual). The RC copies it onto
+                  processedRoutables[].virtual and the route server applies the
+                  enableVirtualWorkloads client filter from there. It is published in
+                  status, not derived from spec by the RC, so that it is covered by
+                  stateHash and the SDS freshness gate.
+                type: boolean
+            type: object
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

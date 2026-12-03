@@ -66,7 +66,7 @@ spec:
           value: |-
             {{ include "valuesDefaultStr" (list .Values "trafficManager" "logLevel") }}
         image: |-
-          {{ include "operatorImage" (list .Values "" "signadot" "v1.4.0" "traffic-manager" "trafficManager") }}
+          {{ include "operatorImage" (list .Values "" "signadot" "v1.5.0" "traffic-manager" "trafficManager") }}
         imagePullPolicy: |-
           {{ include "valuesDefault" (list .Values "IfNotPresent" "trafficManager" "imagePullPolicy") }}
         name: traffic-manager

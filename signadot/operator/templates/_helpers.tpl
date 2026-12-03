@@ -225,6 +225,24 @@ when that is also unset.
 {{- fail (printf "previewServer.customDomain %q is not a bare domain like preview.example.com -- no scheme, port, path, wildcard, or trailing dot (the wildcard is implied: previews are served on subdomains of it)" $previewCustomDomain) }}
 {{- end }}
 {{- end }}
+{{- /*
+routing.iptablesMode selects a kernel backend. The operator treats a value it
+does not know as legacy, which is a different backend from the one a mistyped
+nft or iptables-nft meant, and the only sign of it is a warning on stderr in
+each DevMesh init container. An empty or null value is worse: it renders as
+empty, which the operator reads as legacy without a warning, and the usual way
+to get one is a --set with an unset shell variable. Reject all of these here
+instead. Only a value that is not set at all keeps the nft default.
+*/ -}}
+{{- if and (hasKey .Values "routing") (hasKey .Values.routing "iptablesMode") }}
+{{- if kindIs "invalid" .Values.routing.iptablesMode }}
+{{- fail "routing.iptablesMode is null: set it to nft, iptables-nft or legacy, or remove it to keep the nft default" }}
+{{- end }}
+{{- $iptablesMode := toString .Values.routing.iptablesMode }}
+{{- if not (has $iptablesMode (list "nft" "iptables-nft" "legacy")) }}
+{{- fail (printf "routing.iptablesMode %q is not one of nft, iptables-nft or legacy" $iptablesMode) }}
+{{- end }}
+{{- end }}
 {{- $allowedNamespaces := (include "getAllowedNamespaces" . | fromJsonArray) -}}
 allowedNamespaces: {{ if gt (len $allowedNamespaces) 0 }}{{ printf "\n" }}{{ toYaml $allowedNamespaces | indent 2}}{{- else -}}[]{{- end }}
 {{- if (hasKey .Values "controlPlane") }}

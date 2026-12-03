@@ -66,7 +66,7 @@ spec:
           value: |-
             {{ include "valuesDefaultStr" (list .Values "previewServer" "logLevel") }}
         image: |-
-          {{ include "operatorImage" (list .Values "" "signadot" "v1.4.0" "previewserver" "previewServer") }}
+          {{ include "operatorImage" (list .Values "" "signadot" "v1.5.0" "previewserver" "previewServer") }}
         imagePullPolicy: |-
           {{ include "valuesDefault" (list .Values "IfNotPresent" "previewServer" "imagePullPolicy") }}
         name: previewserver

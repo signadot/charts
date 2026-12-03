@@ -32,5 +32,3 @@ spec:
   - port: 7779
     name: blackhole
     targetPort: blackhole
-  - port: 8080
-    name: http-legacy

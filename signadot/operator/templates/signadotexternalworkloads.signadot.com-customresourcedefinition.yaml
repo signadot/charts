@@ -55,6 +55,9 @@ spec:
                     description: "APIVersion specifies the API Version (e.g. \"apps/v1\") of the object to patch."
                     type: string
                   fake:
+                    description: |-
+                      DEPRECATED: dead field with no producer since sdctl. Kept in the schema
+                      and dropped after a few releases.
                     type: boolean
                   kind:
                     description: "Kind specifies the Kind (e.g. \"Deployment\") of the object to patch."
@@ -172,8 +175,9 @@ spec:
                 type: integer
               routingConfig:
                 description: |-
-                  This is routing information about the workload, exposed to the
-                  RoutingConfig controller.
+                  DEPRECATED: routing is now published by the sibling Routable
+                  (Routable.status), not here. Kept in the schema and dropped after a few
+                  releases (see the upgrade/downgrade note).
                 properties:
                   devMeshSidecarPresent:
                     description: |-
@@ -233,6 +237,16 @@ spec:
                 required:
                 - devMeshSidecarPresent
                 type: object
+              stateHash:
+                description: |-
+                  StateHash is a content hash of what the Routable consumes from the
+                  tunnel: the endpoint (Tunnel.Info: proxyPodIP + workloadPorts) and
+                  whether it is connected (Tunnel.Health.Connected), which decides between
+                  the proxy and the routeserver blackhole. The health timestamps are
+                  excluded, so the health check heartbeat doesn't move it. It is the
+                  versioned checkpoint the Routable records so a downstream can verify it
+                  consumed the current tunnel state (freshness).
+                type: string
               tunnel:
                 description: |-
                   Tunnel exposes the status of the tunnel behind this external

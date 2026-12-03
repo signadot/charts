@@ -148,9 +148,23 @@ spec:
                   sandboxedWorkload:
                     description: |-
                       SandboxedWorkload is a reference to the sandboxed workload originator of
-                      this route
+                      this route.
+                      
+                      DEPRECATED: the identity is now carried in Baseline; its only use was the
+                      virtual check, which is now derived from the mappings (see
+                      RoutesToTarget). It is a
+                      pointer (not a struct with omitempty, which json always emits — and the
+                      non-empty enum on the nested kind would then reject it) so the field can
+                      actually stop being written before it is dropped. This Optional/pointer
+                      change MUST land at or before the release that stops writing it, or every
+                      IstioRoute/GatewayAPIRoute create fails validation (see the
+                      upgrade/downgrade note).
                     properties:
                       kind:
+                        description: |-
+                          Kind of the sandboxed workload. NOTE: the VirtualWorkload value is
+                          DEPRECATED along with the VirtualWorkload CRD — virtuals are now literal
+                          Routables. The enum value stays in the schema for a few releases.
                         enum:
                         - ForkedWorkload
                         - SignadotExternalWorkload
@@ -174,7 +188,6 @@ spec:
                 - baseline
                 - mappings
                 - namespace
-                - sandboxedWorkload
                 - targetService
                 type: object
               routingKey:

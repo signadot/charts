@@ -52,6 +52,38 @@ spec:
           spec:
             description: "SignadotSandboxSpec defines the desired state of SignadotSandbox"
             properties:
+              baselineSync:
+                description: |-
+                  BaselineSync is how every workload of this sandbox tracks its
+                  baseline. Unset means Follow.
+                  
+                  Outside Follow, the operator holds the baseline, never the spec: every
+                  edit applies right away, and a fork whose spec changes is rebuilt from
+                  the live baseline and held again. A writer that must not change a held
+                  sandbox does not write the edit.
+                properties:
+                  mode:
+                    description: "Mode is the baseline sync mode. Empty means Follow."
+                    enum:
+                    - Follow
+                    - Hold
+                    type: string
+                  rebaseToken:
+                    description: |-
+                      RebaseToken is an opaque value set by the control plane, required
+                      outside Follow and ignored in Follow. The operator only checks whether
+                      it differs from the token the workload last applied, never its order:
+                      a new value makes the workload rebuild from the live baseline and hold
+                      again. The control plane must not reuse the token currently applied for
+                      a new rebase (for example, a new lock).
+                    maxLength: 64
+                    type: string
+                type: object
+                x-kubernetes-validations:
+                - message: "rebaseToken is required outside Follow"
+                  rule: |-
+                    !has(self.mode) || self.mode == 'Follow' || (has(self.rebaseToken)
+                                        && size(self.rebaseToken) > 0)
               clusterName:
                 description: "ClusterName should be the name of the cluster this sandbox lives in."
                 type: string
@@ -334,6 +366,9 @@ spec:
                           description: "APIVersion specifies the API Version (e.g. \"apps/v1\") of the object to patch."
                           type: string
                         fake:
+                          description: |-
+                            DEPRECATED: dead field with no producer since sdctl. Kept in the schema
+                            and dropped after a few releases.
                           type: boolean
                         kind:
                           description: "Kind specifies the Kind (e.g. \"Deployment\") of the object to patch."
@@ -8474,6 +8509,33 @@ spec:
           status:
             description: "SignadotSandboxStatus defines the observed state of SignadotSandbox"
             properties:
+              baselineSync:
+                description: |-
+                  BaselineSync is the sandbox's hold record, outside Follow: which rebase
+                  token it observed, and whether every workload that holds is held at it.
+                properties:
+                  appliedRebaseToken:
+                    description: |-
+                      AppliedRebaseToken is RequestedRebaseToken once every workload that
+                      holds is current and held at it, and empty until then. A sandbox with
+                      no such workloads (resources only, or nothing) has nothing to hold: it
+                      is held at the requested token as soon as it has observed it.
+                    maxLength: 64
+                    type: string
+                  heldSince:
+                    description: |-
+                      HeldSince is the latest heldSince of the sandbox's workloads, once they
+                      are all held at the requested token. Absent until then, and for a
+                      sandbox with no workloads that hold. For display only.
+                    format: date-time
+                    type: string
+                  requestedRebaseToken:
+                    description: |-
+                      RequestedRebaseToken is the rebase token in the spec the operator last
+                      observed.
+                    maxLength: 64
+                    type: string
+                type: object
               conditions:
                 description: |-
                   Conditions is a list of conditions that matches the conventions expected
@@ -8592,6 +8654,12 @@ spec:
                   properties:
                     name:
                       description: "Name of the external workload"
+                      type: string
+                    routableName:
+                      description: |-
+                        RoutableName is the name of the sibling Routable realizing this external
+                        workload's routing; empty for free revtuns. The sandbox controller writes
+                        it directly.
                       type: string
                     routing:
                       description: |-
@@ -8822,6 +8890,13 @@ spec:
                       - kind
                       - name
                       type: object
+                    routableName:
+                      description: |-
+                        RoutableName is the name of the sibling Routable realizing this fork's
+                        routing (Routables are cluster-scoped, so the name identifies it). The
+                        sandbox controller writes it directly (it created the Routable). Empty
+                        means none.
+                      type: string
                     routing:
                       description: |-
                         Routing exposes information about the routing status of the forked
@@ -9018,6 +9093,12 @@ spec:
                       - kind
                       - name
                       type: object
+                    routableName:
+                      description: |-
+                        RoutableName is the name of the sibling (literal) Routable realizing this
+                        virtual's routing. The sandbox controller writes it directly. Empty means
+                        none.
+                      type: string
                     routing:
                       description: |-
                         Routing exposes information about the routing status of the forked

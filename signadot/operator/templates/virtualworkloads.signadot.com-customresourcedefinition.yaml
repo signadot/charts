@@ -23,9 +23,19 @@ spec:
     singular: virtualworkload
   scope: Namespaced
   versions:
-  - name: v1
+  - deprecated: true
+    deprecationWarning: "VirtualWorkload is deprecated; a virtual is now an SDS-owned literal Routable"
+    name: v1
     schema:
       openAPIV3Schema:
+        description: |-
+          VirtualWorkload
+          
+          DEPRECATED: the VirtualWorkload CRD is deprecated — a virtual is now an
+          SDS-owned literal Routable (spec.literal), and the VirtualWorkload controller
+          is retired. The CRD stays in the schema for a few releases (existing
+          instances are cleaned up by the upgrade Helper). NB the VirtualWorkloadSpec
+          Go struct is NOT deprecated — the SDS still embeds it (SDS.Spec.VirtualWorkloads).
         properties:
           apiVersion:
             description: |-

@@ -170,14 +170,92 @@ spec:
                   - target
                   type: object
                 type: array
+              requestMiddlewares:
+                description: |-
+                  RequestMiddlewares are the per-RC request middleware rules. Each carries a
+                  workload matcher; the controller matches them to the folded Routables by
+                  baseline and records the resolved instances on
+                  processedRoutables[].middlewares. (Same element type as SDS.Spec and
+                  RouteGroup.Spec — []RequestMiddlewareMatch — not the bare instance, which
+                  has no workload identity.)
+                items:
+                  description: |-
+                    RequestMiddlewareMatch associates an instantiated middleware
+                    against workloads in a Sandbox or RouteGroup.
+                  properties:
+                    instance:
+                      description: |-
+                        RequestMiddlewareInstance specifies the name of a request middleware
+                        and a set of arguments passed to parameters for the request middleware.
+                        A list of RequestMiddlewareInstances are associated with workloads in
+                        a sandbox or route group, providing the definition of the programmatic
+                        treatment of requests sent to that workload.
+                      properties:
+                        args:
+                          description: "Arguments used to instantiate Parameters in the named middleware."
+                          items:
+                            description: |-
+                              Argument is a generic api struct representing arguments to
+                              Parameters which are used to instantiate a set of parameters.
+                            properties:
+                              name:
+                                description: "Name indicates the name of the associated parameter."
+                                type: string
+                              value:
+                                description: |-
+                                  Value indicates the value passed to the parameter of
+                                  the same name.
+                                type: string
+                              valueFrom:
+                                properties:
+                                  forward:
+                                    type: string
+                                required:
+                                - forward
+                                type: object
+                            required:
+                            - name
+                            - value
+                            type: object
+                          type: array
+                        middleware:
+                          description: "Kubernetes resource name of the middleware to instantiate."
+                          type: string
+                      required:
+                      - middleware
+                      type: object
+                    workload:
+                      properties:
+                        kind:
+                          description: "Kind of the baseline workload."
+                          type: string
+                        name:
+                          description: "Name of the entity within the Kubernetes cluster."
+                          type: string
+                        namespace:
+                          description: "Namespace within which the entity lives in the Kubernetes cluster."
+                          type: string
+                      required:
+                      - kind
+                      - name
+                      - namespace
+                      type: object
+                  required:
+                  - instance
+                  type: object
+                type: array
               sandboxedWorkloads:
                 description: |-
-                  List of workloads for which the RoutingConfig controller
-                  will manage routing.  These workloads should identify forks,
-                  not baselines.
+                  DEPRECATED: replaced by Selector (Routables are discovered, not listed).
+                  Marked Optional so it can stop being written before it is dropped; kept in
+                  the schema for a few releases (see the upgrade/downgrade note).
                 items:
                   properties:
                     kind:
+                      description: |-
+                        Kind of the sandboxed workload. NOTE: the VirtualWorkload value is
+                        DEPRECATED along with the VirtualWorkload CRD — virtuals are now literal
+                        Routables. The enum value stays in the schema for a few releases.
                       enum:
                       - ForkedWorkload
                       - SignadotExternalWorkload
@@ -242,8 +320,53 @@ spec:
                   - namespace
                   type: object
                 type: array
-            required:
-            - sandboxedWorkloads
+              selector:
+                description: |-
+                  Selector discovers the Routables this RoutingConfig folds, by matching the
+                  signadot.com/sandbox-id label (NOT the routing key). The RC applies its
+                  own key (metadata.name).
+                properties:
+                  matchExpressions:
+                    description: "matchExpressions is a list of label selector requirements. The requirements are ANDed."
+                    items:
+                      description: |-
+                        A label selector requirement is a selector that contains values, a key, and an operator that
+                        relates the key and values.
+                      properties:
+                        key:
+                          description: "key is the label key that the selector applies to."
+                          type: string
+                        operator:
+                          description: |-
+                            operator represents a key's relationship to a set of values.
+                            Valid operators are In, NotIn, Exists and DoesNotExist.
+                          type: string
+                        values:
+                          description: |-
+                            values is an array of string values. If the operator is In or NotIn,
+                            the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                            the values array must be empty. This array is replaced during a strategic
+                            merge patch.
+                          items:
+                            type: string
+                          type: array
+                          x-kubernetes-list-type: atomic
+                      required:
+                      - key
+                      - operator
+                      type: object
+                    type: array
+                    x-kubernetes-list-type: atomic
+                  matchLabels:
+                    additionalProperties:
+                      type: string
+                    description: |-
+                      matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels
+                      map is equivalent to an element of matchExpressions, whose key field is "key", the
+                      operator is "In", and the values array contains only "value". The requirements are ANDed.
+                    type: object
+                type: object
+                x-kubernetes-map-type: atomic
             type: object
           status:
             description: "RoutingConfigStatus defines the status of a sandbox router"
@@ -362,10 +485,322 @@ spec:
                   the controller.
                 format: int64
                 type: integer
+              processedRoutables:
+                description: |-
+                  ProcessedRoutables is the list of Routables this RoutingConfig folded,
+                  with their routing information and the Routable stateHash each fold is
+                  based on (freshness).
+                items:
+                  description: |-
+                    ProcessedRoutableStatus is one folded Routable as seen by the RoutingConfig
+                    controller, with its routing information and the freshness checkpoint.
+                  properties:
+                    baseline:
+                      description: "Baseline is the resolved baseline of the Routable."
+                      properties:
+                        kind:
+                          type: string
+                        name:
+                          type: string
+                        namespace:
+                          type: string
+                        uid:
+                          type: string
+                      required:
+                      - kind
+                      - name
+                      - namespace
+                      - uid
+                      type: object
+                    middlewares:
+                      description: |-
+                        Middlewares indicates what middlewares should receive traffic destined for
+                        this Routable's baseline.
+                      items:
+                        description: |-
+                          RequestMiddlewareInstance specifies the name of a request middleware
+                          and a set of arguments passed to parameters for the request middleware.
+                          A list of RequestMiddlewareInstances are associated with workloads in
+                          a sandbox or route group, providing the definition of the programmatic
+                          treatment of requests sent to that workload.
+                        properties:
+                          args:
+                            description: "Arguments used to instantiate Parameters in the named middleware."
+                            items:
+                              description: |-
+                                Argument is a generic api struct representing arguments to
+                                Parameters which are used to instantiate a set of parameters.
+                              properties:
+                                name:
+                                  description: "Name indicates the name of the associated parameter."
+                                  type: string
+                                value:
+                                  description: |-
+                                    Value indicates the value passed to the parameter of
+                                    the same name.
+                                  type: string
+                                valueFrom:
+                                  properties:
+                                    forward:
+                                      type: string
+                                  required:
+                                  - forward
+                                  type: object
+                              required:
+                              - name
+                              - value
+                              type: object
+                            type: array
+                          middleware:
+                            description: "Kubernetes resource name of the middleware to instantiate."
+                            type: string
+                        required:
+                        - middleware
+                        type: object
+                      type: array
+                    observedStateHash:
+                      description: |-
+                        ObservedStateHash is the Routable stateHash this fold is based on. It lets
+                        the SDS verify the RC folded the current routing output (freshness).
+                      type: string
+                    routableName:
+                      description: "RoutableName is the name of the folded Routable (cluster-scoped)."
+                      type: string
+                    routes:
+                      description: |-
+                        Routes is the list of the configured routes per service mesh (including
+                        the signadot sidecar).
+                      properties:
+                        devMesh:
+                          description: |-
+                            DevMesh provides information about the setup of the DevMesh sidecar for
+                            this workload
+                          properties:
+                            enabled:
+                              description: |-
+                                Enabled means that the DevMesh sidecar container is present and ready in
+                                all the baseline workload pods
+                              type: boolean
+                          required:
+                          - enabled
+                          type: object
+                        externalRouting:
+                          description: |-
+                            ExternalRouting lists the baseline services whose routing is owned by an
+                            external component (see ExternalRoutingAnnotation). No DevMesh, Istio or
+                            Gateway API enforcement is created for them, and they don't require a
+                            DevMesh sidecar to be routing-ready.
+                          items:
+                            type: string
+                          type: array
+                        gatewayAPI:
+                          description: |-
+                            GatewayAPI is a list of the GatewayAPIRoute objects created for this
+                            sandbox
+                          items:
+                            properties:
+                              name:
+                                description: "Name of the GatewayAPIRoute"
+                                type: string
+                              status:
+                                description: "Status of the GatewayAPIRoute"
+                                properties:
+                                  conditions:
+                                    description: |-
+                                      Conditions is a list of conditions that matches the conventions expected
+                                      by kubectl, allowing our CRDs to work with: kubectl wait --for=condition=...
+                                    items:
+                                      description: |-
+                                        StatusCondition is a condition struct that matches the conventions expected
+                                        by kubectl, allowing our CRDs to work with: kubectl wait --for=condition=...
+                                        
+                                        StatusConditions must follow the following discipline in reconciliation:
+                                        The operator MUST always populate all the condition types in a
+                                        SignadotSandboxStatus struct, irrespective of whether
+                                        the condition is known or not (see corev1.ConditionUnknown) so that access via
+                                        a k8s client can determine whether the capability is supported in the operator.
+                                      properties:
+                                        lastTransitionTime:
+                                          format: date-time
+                                          type: string
+                                        message:
+                                          type: string
+                                        reason:
+                                          type: string
+                                        status:
+                                          type: string
+                                        type:
+                                          type: string
+                                      required:
+                                      - status
+                                      - type
+                                      type: object
+                                    type: array
+                                  matchedObjects:
+                                    description: |-
+                                      MatchedObjects is the list of Gateway API HTTPRoutes and GRPCRoutes that
+                                      match this route, along with their current status.
+                                    items:
+                                      properties:
+                                        baseline:
+                                          description: "Baseline specifies the baseline version of the matched route"
+                                          properties:
+                                            kind:
+                                              description: "Kind specifies the Kind of the matched route (HTTPRoute or GRPCRoute)."
+                                              enum:
+                                              - HTTPRoute
+                                              - GRPCRoute
+                                              type: string
+                                            name:
+                                              description: "Name specifies the name of the matched route"
+                                              type: string
+                                            namespace:
+                                              description: "Namespace specifies the namespace of the matched route"
+                                              type: string
+                                          required:
+                                          - kind
+                                          - name
+                                          - namespace
+                                          type: object
+                                        derived:
+                                          description: "Derived specifies the derived version of the matched route"
+                                          properties:
+                                            kind:
+                                              description: "Kind specifies the Kind of the matched route (HTTPRoute or GRPCRoute)."
+                                              enum:
+                                              - HTTPRoute
+                                              - GRPCRoute
+                                              type: string
+                                            name:
+                                              description: "Name specifies the name of the matched route"
+                                              type: string
+                                            namespace:
+                                              description: "Namespace specifies the namespace of the matched route"
+                                              type: string
+                                          required:
+                                          - kind
+                                          - name
+                                          - namespace
+                                          type: object
+                                        message:
+                                          description: "Status related message"
+                                          type: string
+                                        status:
+                                          description: "Status information about the route configuration"
+                                          type: string
+                                      required:
+                                      - baseline
+                                      - status
+                                      type: object
+                                    type: array
+                                  observedGeneration:
+                                    description: |-
+                                      ObservedGeneration provides the Generation of the last GatewayAPIRoute seen by
+                                      the controller.
+                                    format: int64
+                                    type: integer
+                                type: object
+                            required:
+                            - name
+                            type: object
+                          type: array
+                        istio:
+                          description: "Istio is a list of the IstioRoute objects created for this sandbox"
+                          items:
+                            properties:
+                              name:
+                                description: "Name of the IstioRoute"
+                                type: string
+                              status:
+                                description: "Status of the IstioRoute"
+                                properties:
+                                  conditions:
+                                    description: |-
+                                      Conditions is a list of conditions that matches the conventions expected
+                                      by kubectl, allowing our CRDs to work with: kubectl wait --for=condition=...
+                                    items:
+                                      description: |-
+                                        StatusCondition is a condition struct that matches the conventions expected
+                                        by kubectl, allowing our CRDs to work with: kubectl wait --for=condition=...
+                                        
+                                        StatusConditions must follow the following discipline in reconciliation:
+                                        The operator MUST always populate all the condition types in a
+                                        SignadotSandboxStatus struct, irrespective of whether
+                                        the condition is known or not (see corev1.ConditionUnknown) so that access via
+                                        a k8s client can determine whether the capability is supported in the operator.
+                                      properties:
+                                        lastTransitionTime:
+                                          format: date-time
+                                          type: string
+                                        message:
+                                          type: string
+                                        reason:
+                                          type: string
+                                        status:
+                                          type: string
+                                        type:
+                                          type: string
+                                      required:
+                                      - status
+                                      - type
+                                      type: object
+                                    type: array
+                                  matchedVirtualServices:
+                                    description: |-
+                                      MatchedVirtualServices is a list of the matching virtual services for
+                                      this route, along with its status
+                                    items:
+                                      properties:
+                                        message:
+                                          description: "Status related message"
+                                          type: string
+                                        name:
+                                          description: "This is the virtual service name"
+                                          type: string
+                                        namespace:
+                                          description: "This is the virtual service namespace"
+                                          type: string
+                                        status:
+                                          description: "Status information about the virtual service configuration"
+                                          type: string
+                                      required:
+                                      - name
+                                      - namespace
+                                      - status
+                                      type: object
+                                    type: array
+                                  observedGeneration:
+                                    description: |-
+                                      ObservedGeneration provides the Generation of the last IstioRoute seen by
+                                      the controller.
+                                    format: int64
+                                    type: integer
+                                type: object
+                            required:
+                            - name
+                            type: object
+                          type: array
+                      type: object
+                    sandboxName:
+                      description: "SandboxName is the sandbox that owns the Routable."
+                      type: string
+                    virtual:
+                      description: |-
+                        Virtual is copied from the folded Routable's status.virtual (a
+                        destination the sandbox does not materialize). The route server reads it
+                        to apply the enableVirtualWorkloads client filter per folded Routable; it
+                        is carried here because a virtual of a Service-less baseline has no routes
+                        to derive it from.
+                      type: boolean
+                  required:
+                  - baseline
+                  - routableName
+                  type: object
+                type: array
               processedWorkloads:
                 description: |-
-                  ProcessedWorkloads is the list of sandboxed workloads as seen by the
-                  controller, along with its routing information
+                  DEPRECATED: replaced by ProcessedRoutables. Kept in the schema for a few
+                  releases (see the upgrade/downgrade note).
                 items:
                   properties:
                     baseline:
@@ -652,6 +1087,10 @@ spec:
                       description: "Workload is a reference to one of the sandboxed workloads from the Spec"
                       properties:
                         kind:
+                          description: |-
+                            Kind of the sandboxed workload. NOTE: the VirtualWorkload value is
+                            DEPRECATED along with the VirtualWorkload CRD — virtuals are now literal
+                            Routables. The enum value stays in the schema for a few releases.
                           enum:
                           - ForkedWorkload
                           - SignadotExternalWorkload
