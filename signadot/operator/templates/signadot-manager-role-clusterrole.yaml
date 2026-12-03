@@ -35,13 +35,13 @@ rules:
   - jobs
   - requestmiddlewares
   - resources
+  - routables
   - routingconfigs
   - signadotexternalworkloads
   - signadotobjectlifecyclemethods
   - signadotroutegroups
   - signadotroutes
   - signadotsandboxes
-  - virtualworkloads
   verbs:
   - create
   - delete
@@ -58,12 +58,12 @@ rules:
   - jobrunnergroups/finalizers
   - jobs/finalizers
   - resources/finalizers
+  - routables/finalizers
   - routingconfigs/finalizers
   - signadotexternalworkloads/finalizers
   - signadotobjectlifecyclemethods/finalizers
   - signadotroutegroups/finalizers
   - signadotsandboxes/finalizers
-  - virtualworkloads/finalizers
   verbs:
   - update
 - apiGroups:
@@ -75,13 +75,21 @@ rules:
   - jobrunnergroups/status
   - jobs/status
   - resources/status
+  - routables/status
   - routingconfigs/status
   - signadotexternalworkloads/status
   - signadotobjectlifecyclemethods/status
   - signadotroutegroups/status
   - signadotsandboxes/status
-  - virtualworkloads/status
   verbs:
   - get
   - patch
   - update
+- apiGroups:
+  - signadot.com
+  resources:
+  - virtualworkloads
+  verbs:
+  - delete
+  - get
+  - list

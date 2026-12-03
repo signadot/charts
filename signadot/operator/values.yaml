@@ -172,12 +172,6 @@ routeServer:
   # logLevel: info    # debug | info | warn | error
   # nodeAffinity: {}
   # tolerations: []
-  #
-  # The legacy routes API on port 8080, for clients predating the sandboxes
-  # routeserver. Off by default and scheduled for removal in the next release;
-  # while off, those routes answer 410 Gone. See the chart README.
-  # legacyRoutesAPI:
-  #   enabled: false
 
 ioContextServer:
   replicas: 1
@@ -368,7 +362,7 @@ previewServer:
 # -----------------------------------------------------------------------------
 
 # routing:
-#   iptablesMode: nft
+#   iptablesMode: nft    # nft | iptables-nft | legacy
 #   # Define a list of custom routing headers
 #   customHeaders:
 #     - header1

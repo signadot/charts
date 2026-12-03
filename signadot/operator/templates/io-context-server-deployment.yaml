@@ -51,7 +51,7 @@ spec:
           value: |-
             {{ include "valuesDefaultStr" (list .Values "ioContextServer" "logLevel") }}
         image: |-
-          {{ include "operatorImage" (list .Values "" "signadot" "v1.4.0" "io-context-server" "ioContextServer") }}
+          {{ include "operatorImage" (list .Values "" "signadot" "v1.5.0" "io-context-server" "ioContextServer") }}
         imagePullPolicy: |-
           {{ include "valuesDefault" (list .Values "IfNotPresent" "ioContextServer" "imagePullPolicy") }}
         name: io-context-server

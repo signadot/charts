@@ -67,6 +67,33 @@ spec:
                 - kind
                 - name
                 type: object
+              baselineSync:
+                description: |-
+                  BaselineSync is how this workload tracks its baseline, resolved by the
+                  sandbox controller. Unset means Follow.
+                properties:
+                  mode:
+                    description: "Mode is the baseline sync mode. Empty means Follow."
+                    enum:
+                    - Follow
+                    - Hold
+                    type: string
+                  rebaseToken:
+                    description: |-
+                      RebaseToken is an opaque value set by the control plane, required
+                      outside Follow and ignored in Follow. The operator only checks whether
+                      it differs from the token the workload last applied, never its order:
+                      a new value makes the workload rebuild from the live baseline and hold
+                      again. The control plane must not reuse the token currently applied for
+                      a new rebase (for example, a new lock).
+                    maxLength: 64
+                    type: string
+                type: object
+                x-kubernetes-validations:
+                - message: "rebaseToken is required outside Follow"
+                  rule: |-
+                    !has(self.mode) || self.mode == 'Follow' || (has(self.rebaseToken)
+                                        && size(self.rebaseToken) > 0)
               disableSandboxTrafficManager:
                 description: "DEPRECATED: this field is no longer needed."
                 type: boolean
@@ -180,6 +207,99 @@ spec:
                 required:
                 - workloadID
                 type: object
+              baselineSync:
+                description: |-
+                  BaselineSync records what the clone was last built from, for
+                  spec.baselineSync. Present in every mode once a build succeeds, so its
+                  presence does not mean the workload is held: the BaselineHeld condition
+                  does.
+                properties:
+                  appliedBaselineHash:
+                    description: |-
+                      AppliedBaselineHash (ForkedWorkload) is the hash of what of the
+                      baseline the last successful build built the clone from: the
+                      baseline's spec without the fields every build overwrites. Recorded
+                      with AppliedCloneHash. Outside Follow, when a refresh would change the
+                      clone, the Outdated condition compares it with today's baseline to
+                      tell a baseline change (BaselineChanged) from a change in what builds
+                      the clone (BuildChanged).
+                    maxLength: 128
+                    type: string
+                  appliedCloneHash:
+                    description: |-
+                      AppliedCloneHash (ForkedWorkload) is the hash of the clone's spec as
+                      the last successful build built it, before the write. Recorded in every
+                      mode. Outside Follow, the Outdated condition compares it with the
+                      clone a refresh would build today.
+                    maxLength: 128
+                    type: string
+                  appliedGeneration:
+                    description: |-
+                      AppliedGeneration is this object's metadata.generation at its last
+                      successful build, recorded with AppliedSpecHash. A held workload uses it
+                      to tell the children that build wrote from older ones still in the
+                      cache: its own generation also moves with a mode change, which does not
+                      rebuild, so it cannot serve for that.
+                    format: int64
+                    minimum: 0
+                    type: integer
+                  appliedMappingHash:
+                    description: |-
+                      AppliedMappingHash (Routable of a local workload) is the hash of the
+                      mapped baseline ports the last successful build built the routing
+                      for. The mapping is in the SignadotExternalWorkload's spec, not the
+                      Routable's. Outside Follow, a mapping that differs from this record
+                      rebuilds the routing, as a spec change does.
+                    maxLength: 128
+                    type: string
+                  appliedRebaseToken:
+                    description: |-
+                      AppliedRebaseToken is the rebase token the workload last applied.
+                      Outside Follow, a spec token that differs makes the workload rebuild
+                      from the live baseline and hold again.
+                    maxLength: 64
+                    type: string
+                  appliedRoutingHash:
+                    description: |-
+                      AppliedRoutingHash (Routable) is the hash of the routing as the last
+                      successful build built it: per baseline Service, its ports with the
+                      baseline target port. Recorded in every mode. Outside Follow, the
+                      Outdated condition compares it with the routing a refresh would build
+                      today.
+                    maxLength: 128
+                    type: string
+                  appliedSpecHash:
+                    description: |-
+                      AppliedSpecHash is the hash of the spec, without baselineSync, that the
+                      workload was last built from. Recorded after every successful build, in
+                      every mode. Outside Follow, a spec whose hash differs makes the
+                      workload rebuild from the live baseline and hold again, so the hash of
+                      an unchanged spec must not change (for example, through a new field
+                      with a default).
+                    type: string
+                  heldSince:
+                    description: |-
+                      HeldSince is when the workload last latched a hold: when it entered a
+                      mode outside Follow holding what was running, or held again after a
+                      rebuild. Cleared in Follow. For display only: nothing compares it.
+                    format: date-time
+                    type: string
+                type: object
+              clone:
+                description: |-
+                  Clone exposes information about the fork's clone that the Routable
+                  consumes to build the fork's routing Services.
+                properties:
+                  podSelector:
+                    additionalProperties:
+                      type: string
+                    description: |-
+                      PodSelector is the clone's own pod selector. The Routable builds the
+                      fork's routing Services from it, rather than re-deriving it from the
+                      clone-labeling convention. It is spec-driven, so generation covers its
+                      freshness.
+                    type: object
+                type: object
               conditions:
                 description: |-
                   Conditions is a list of conditions that matches the conventions expected
@@ -243,8 +363,9 @@ spec:
                 type: integer
               routingConfig:
                 description: |-
-                  This is routing information about the workload, exposed to the
-                  RoutingConfig controller.
+                  DEPRECATED: routing is now published by the sibling Routable
+                  (Routable.status), not here. Kept in the schema and dropped after a few
+                  releases (see the upgrade/downgrade note).
                 properties:
                   devMeshSidecarPresent:
                     description: |-

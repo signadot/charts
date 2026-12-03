@@ -51,7 +51,7 @@ spec:
           value: |-
             {{ include "valuesDefaultStr" (list .Values "tunnel" "api" "logLevel") }}
         image: |-
-          {{ include "operatorImage" (list .Values "" "signadot" "v1.4.0" "tunnel-api" "tunnel" "api") }}
+          {{ include "operatorImage" (list .Values "" "signadot" "v1.5.0" "tunnel-api" "tunnel" "api") }}
         imagePullPolicy: |-
           {{ include "valuesDefault" (list .Values "IfNotPresent" "tunnel" "api" "imagePullPolicy") }}
         name: tunnel-api

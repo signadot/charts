@@ -83,7 +83,7 @@ spec:
           value: |-
             {{ include "valuesDefaultStr" (list .Values "tunnel" "config" "disableXAP") }}
         image: |-
-          {{ include "operatorImage" (list .Values "" "signadot" "v1.4.0" "tunnel-proxy" "tunnel" "proxy") }}
+          {{ include "operatorImage" (list .Values "" "signadot" "v1.5.0" "tunnel-proxy" "tunnel" "proxy") }}
         imagePullPolicy: |-
           {{ include "valuesDefault" (list .Values "IfNotPresent" "tunnel" "proxy" "imagePullPolicy") }}
         name: tunnel-proxy

@@ -123,52 +123,82 @@ helm upgrade signadot-operator signadot/operator
 
 ### Behavior changes in this release
 
-- The Route Server's legacy routes API on port 8080 no longer serves by
-  default; every request to that port, `/healthz` included, answers `410 Gone`.
-  Ports 7777 (gRPC) and 7778 (HTTP), which is what current route sidecars use,
-  are unchanged, as is the `routeserver-metrics` Service on port 9090. If
-  something in your cluster still reads routes from port 8080, set
-  `routeServer.legacyRoutesAPI.enabled: true` to keep it working through this
-  release; the legacy API is removed in the next one. A health check pointed at
-  port 8080 should move to `/healthz` on port 7778, which serves the same
-  response and is not going away.
-- The preview server is new and installed by default: upgrading adds a
-  `previewserver` Deployment, Service, ServiceAccount, ClusterRole and
-  ClusterRoleBinding to the `signadot` namespace. It runs one replica (128Mi
-  requested, 1Gi limit) and reads `routingconfigs` cluster-wide. Set
-  `previewServer.enabled: false` to install none of it; the same value is what
-  tells the control plane not to serve previews for this cluster.
-- The DevMesh injection webhook no longer rejects a Pod when the operator
-  itself fails. Four internal failure paths previously returned an admission
-  response with `allowed: false`, which the API server honors regardless of
-  `failurePolicy: Ignore`, so a fault on our side could block Pod creation
-  across the cluster. They now allow the Pod through, as does a panic escaping
-  the handler: it starts without the DevMesh sidecar and carries a
-  `sidecar.signadot.com/processed` annotation recording why. The failure mode
-  moves from "the Pod does not start" to "the Pod starts unmeshed", so check
-  that annotation if a workload comes up without its sidecar.
-- The Istio and Gateway API route controllers now start based on whether the
-  mesh is enabled in this cluster's Signadot configuration, rather than on
-  whether the API server serves the corresponding CRDs. A DevMesh-only install
-  on a cluster that merely has those CRDs present — easy to end up with, since
-  some Kubernetes distributions ship the Gateway API CRDs by default — no longer
-  establishes watches on their route objects or runs the periodic cleanup loop
-  behind them. That was work the install never asked for, and the Deployment
-  stayed Ready throughout, so nothing surfaced it. On an install whose RBAC has
-  been trimmed to what the operator actually uses, it also logged repeated
-  permission errors; those stop too.
-- The agent's `pods/log` grant moves out of the `signadot-agent-namespaced`
-  ClusterRole into a `signadot-agent-podlog` ClusterRole of its own, with a
-  matching ClusterRoleBinding, or per-namespace RoleBindings when
-  `allowedNamespaces` is set. Access is unchanged by default; the split is what
-  lets `controlPlane.podLogAccess.enabled: false` withhold it. Expect the new
-  objects in an upgrade diff.
-- Several unused RBAC grants are gone. The `traffic-manager` ClusterRole no
-  longer asks for the cluster token Secret or the `cluster-config` ConfigMap,
-  and the `signadot-agent` Role drops `list` and `watch` on `cluster-config`,
-  keeping `get`. Both pods read those objects through their projected volume
-  rather than through the API, and `resourceNames` never permitted `list` or
-  `watch` in the first place, so nothing changes functionally.
+- The Route Server's legacy routes API on port 8080 is removed. 1.4.0 turned it
+  off by default and kept `routeServer.legacyRoutesAPI.enabled` as a
+  one-release escape hatch; that value no longer does anything, and the port is
+  gone from the `routeserver` Deployment and Service. A client still pointed at
+  port 8080 now gets no answer instead of `410 Gone`: depending on the
+  cluster's Service proxy, the connection is refused or times out. Routes are
+  served on ports 7777 (gRPC) and 7778 (HTTP), as before. A health check
+  pointed at port 8080 must move to `/healthz` on port 7778, and Prometheus
+  scrapes to the `routeserver-metrics` Service on port 9090. If you still set
+  `routeServer.legacyRoutesAPI.enabled`, remove it from your values.
+- Sandbox routing is now carried by a new `Routable` resource. Upgrading adds
+  the cluster-scoped `routables.signadot.com` CRD; the operator creates one
+  Routable per forked, local or virtual workload of each sandbox, and nothing
+  else needs to create or edit them. The `signadot-manager-role` ClusterRole
+  gains `routables` (with `status` and `finalizers`), and the `signadot-agent`
+  ClusterRole gains read-only access to them, which the control plane uses to
+  explain a sandbox's routing status. Expect the new objects in an upgrade
+  diff.
+- The Services the operator creates to route to a sandbox's workloads are
+  renamed. They are now built by the Routable rather than by the forked or
+  local workload, so their names derive from the Routable's:
+  `<sandbox>-<baseline>-<hash>-<hash>`. On upgrade the operator creates the new
+  Services and deletes the ones 1.4.0 created, with no action needed. Nothing
+  should address these Services by name; route to a sandbox with its routing
+  key.
+- The `VirtualWorkload` resource is retired. A sandbox's virtual workloads are
+  now Routables, the operator deletes the existing `VirtualWorkload` objects on
+  upgrade, and the `signadot-manager-role` ClusterRole keeps only `get`, `list`
+  and `delete` on them. The `virtualworkloads.signadot.com` CRD stays
+  installed, marked deprecated.
+- Sandbox and route group readiness is stricter. A sandbox is Ready only once
+  its routing has caught up with the current state of every workload, so
+  `Ready` now means keyed traffic is being routed as specified. Two
+  consequences are visible: a sandbox can report `StaleUpstream` for a moment
+  after a change, and a virtual workload is no longer Ready while its baseline
+  has no available Pods (a baseline scaled to zero used to read Ready).
+- The Route Server now has a readiness probe (`/readyz` on port 7778, passing
+  once it has loaded the routing state) and keeps serving for 5 seconds after
+  it is asked to stop. An upgrade therefore waits for the new Route Server to
+  be able to answer before retiring the old one; in 1.4.0 the same rollout
+  could return 502 for keyed requests for about 20 seconds. Expect the probe in
+  an upgrade diff of the `routeserver` Deployment.
+- With `routing.iptablesMode: nft`, which is the default, DevMesh and job
+  runner Pods now set up their traffic redirection with native nftables rules
+  (tables `signadot` and `signadot_job`), and fall back to `iptables-nft` only
+  when the node refuses them. This is what makes DevMesh work on nodes that
+  ship `xt_REDIRECT` without loading it, such as Red Hat Enterprise Linux
+  CoreOS on OpenShift. The new value `iptables-nft` keeps the 1.4.0 behavior,
+  the `iptables-nft` command with no native rules, if the native rules
+  misbehave on your nodes. `legacy` is unchanged. Pods that were injected
+  before the upgrade keep the rules they have until they are rolled. The chart
+  now also rejects a `routing.iptablesMode` that is not one of the three
+  values, including an empty or null one; 1.4.0 accepted any value and
+  treated all of these as `legacy`, so an install with such a value fails to
+  upgrade until it is corrected. Leave the value out to keep the `nft`
+  default.
+- The DevMesh sidecar no longer lets a client choose where a request is sent.
+  It now ignores the host in an absolute-form request line
+  (`GET http://host/path HTTP/1.1`) and delivers the request to the workload
+  it fronts, or to the sandbox its routing key selects. The sidecar and the job
+  runner's proxy also close connections made directly to their port rather
+  than redirected to it. This closes a server-side request forgery path
+  and has no setting. One kind of workload sees a difference: a forward HTTP
+  proxy with the sidecar injected. In 1.4.0 the sidecar connected to the host
+  named in a plain-HTTP proxy request itself, so the proxy never received the
+  request. It now receives it in origin-form with the target in the `Host`
+  header, which a standard forward proxy such as squid rejects with `400`.
+  `CONNECT` is unaffected. DevMesh does not support forward proxies; leave the
+  sidecar off such workloads.
+- Rolling back to 1.4.0 with `helm rollback` removes the `Routable` CRD, and
+  with it the Routables and the Services they own; the 1.4.0 operator then
+  rebuilds its own. Keyed traffic to sandboxes falls back to the baseline until
+  it has, so expect a short routing gap for every sandbox. On Kubernetes
+  versions before 1.30 the rollback also logs `spec.sandboxedWorkloads:
+  Required value` errors for each `RoutingConfig` until its sandbox or route
+  group is reconciled, which clears them. Neither needs manual cleanup.
 
 ## Uninstalling the Chart
 
@@ -756,23 +786,15 @@ Note that sandbox routing is never expressed via Linkerd's own CRDs. With `linke
 
 | Name                    | Description                                                                           | Default  |
 | ----------------------- | ------------------------------------------------------------------------------------- | -------- |
-| `routing.iptablesMode`  | `iptables` variant to use when configuring rules (possible values: `legacy` or `nft`). Set `legacy` on legacy-iptables hosts (e.g. Amazon Linux 2). | `nft` |
+| `routing.iptablesMode`  | Netfilter backend to use when configuring rules (possible values: `nft`, `iptables-nft` or `legacy`). With `nft`, DevMesh and job runner pods use native nftables rules and fall back to `iptables-nft`; job runner pods in a service mesh use `iptables-nft` only. With `iptables-nft`, they use `iptables-nft` only, with no native nftables rules. With `legacy`, they use `iptables-legacy` only. Set `legacy` on legacy-iptables hosts (e.g. Amazon Linux 2). Any other value is rejected when the chart is rendered. | `nft` |
 | `routing.customHeaders` | List of custom headers used for sandbox routing                                       | `[]`     |
-| `routeServer.legacyRoutesAPI.enabled` | Serve the legacy routes API (see note below)                            | `false`  |
 
 ℹ️ The Route Server publishes its routes over gRPC on port 7777 and HTTP on
-port 7778. Port 8080 additionally carries a legacy routes API, kept for
-clients predating the current Route Server — old injected route sidecars, and
-anything reading routes from
-`/apis/apps/v1/namespaces/<ns>/deployments/<name>/routes` or
-`/api/v2/namespaces/<ns>/workloads/<uid>/routes` directly. It no longer serves
-by default: every request to port 8080 answers `410 Gone` unless
-`routeServer.legacyRoutesAPI.enabled` is set to `true`. The flag exists to
-carry an install through one release while such clients are upgraded, and the
-legacy API is removed in the next release. Prometheus scrapes should use the
-`routeserver-metrics` Service on port 9090, which is unaffected, and health
-checks should use `/healthz` on port 7778 — the `/healthz` on 8080 belongs to
-the legacy server and is gated with it.
+port 7778. Prometheus scrapes should use the `routeserver-metrics` Service on
+port 9090, and health checks should use `/healthz` on port 7778. The legacy
+routes API that earlier releases carried on port 8080 is removed, along with
+the `routeServer.legacyRoutesAPI.enabled` value; see "Behavior changes in this
+release" above.
 
 
 ### Traffic Manager parameters

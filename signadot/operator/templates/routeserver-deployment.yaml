@@ -46,11 +46,8 @@ spec:
         - name: LOG_LEVEL
           value: |-
             {{ include "valuesDefaultStr" (list .Values "routeServer" "logLevel") }}
-        - name: LEGACY_ROUTES_API
-          value: |-
-            {{ include "valuesDefaultStr" (list .Values "routeServer" "legacyRoutesAPI" "enabled") }}
         image: |-
-          {{ include "operatorImage" (list .Values "" "signadot" "v1.4.0" "route-server" "routeServer") }}
+          {{ include "operatorImage" (list .Values "" "signadot" "v1.5.0" "route-server" "routeServer") }}
         imagePullPolicy: |-
           {{ include "valuesDefault" (list .Values "IfNotPresent" "routeServer" "imagePullPolicy") }}
         name: routeserver
@@ -61,10 +58,15 @@ spec:
           name: http-api
         - containerPort: 7779
           name: blackhole
-        - containerPort: 8080
-          name: http-legacy
         - containerPort: 9090
           name: http-metrics
+        readinessProbe:
+          httpGet:
+            path: /readyz
+            port: http-api
+          periodSeconds: 2
+          timeoutSeconds: 2
+          failureThreshold: 3
         resources:
           {{- $r := include "valuesDefault" (list .Values "" "routeServer" "resources") }}{{- if $r }}
           {{- $r | nindent 10 }}

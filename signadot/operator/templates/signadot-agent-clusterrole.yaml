@@ -35,6 +35,14 @@ rules:
   - update
   - delete
 - apiGroups:
+  - signadot.com
+  resources:
+  - routables
+  verbs:
+  - get
+  - list
+  - watch
+- apiGroups:
   - ""
   resources:
   - namespaces
